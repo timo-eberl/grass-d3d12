@@ -145,21 +145,44 @@ int main() {
 
 	ID3D12Resource* depth_buffer;
 	D3D12_HEAP_PROPERTIES heap_props = { D3D12_HEAP_TYPE_DEFAULT };
-	D3D12_RESOURCE_DESC res_desc = { D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0, 1920, 1080, 1, 1, 
-		DXGI_FORMAT_D32_FLOAT, 1, 0, D3D12_TEXTURE_LAYOUT_UNKNOWN, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL };
-	D3D12_CLEAR_VALUE clear_val = { DXGI_FORMAT_D32_FLOAT, { 1.0f, 0 } };
+	
+	D3D12_RESOURCE_DESC res_desc = {};
+	res_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	res_desc.Width = 1920;
+	res_desc.Height = 1080;
+	res_desc.DepthOrArraySize = 1;
+	res_desc.MipLevels = 1;
+	res_desc.Format = DXGI_FORMAT_D32_FLOAT;
+	res_desc.SampleDesc.Count = 1;
+	res_desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+	D3D12_CLEAR_VALUE clear_val = {};
+	clear_val.Format = DXGI_FORMAT_D32_FLOAT;
+	clear_val.DepthStencil.Depth = 1.0f;
+
 	device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &res_desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear_val, IID_PPV_ARGS(&depth_buffer));
 	
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv_handle = dsv_heap->GetCPUDescriptorHandleForHeapStart();
 	device->CreateDepthStencilView(depth_buffer, NULL, dsv_handle);
 
 	ID3D12QueryHeap* query_heap;
-	D3D12_QUERY_HEAP_DESC qh_desc = { D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 4, 0, 0 };
+	D3D12_QUERY_HEAP_DESC qh_desc = {};
+	qh_desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+	qh_desc.Count = 4;
 	device->CreateQueryHeap(&qh_desc, IID_PPV_ARGS(&query_heap));
 
 	ID3D12Resource* query_buffer;
 	D3D12_HEAP_PROPERTIES readback_props = { D3D12_HEAP_TYPE_READBACK };
-	D3D12_RESOURCE_DESC qb_desc = { D3D12_RESOURCE_DIMENSION_BUFFER, 0, sizeof(UINT64) * 4, 1, 1, 1, DXGI_FORMAT_UNKNOWN, 1, 0, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE };
+	
+	D3D12_RESOURCE_DESC qb_desc = {};
+	qb_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	qb_desc.Width = sizeof(UINT64) * 4;
+	qb_desc.Height = 1;
+	qb_desc.DepthOrArraySize = 1;
+	qb_desc.MipLevels = 1;
+	qb_desc.SampleDesc.Count = 1;
+	qb_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
 	device->CreateCommittedResource(&readback_props, D3D12_HEAP_FLAG_NONE, &qb_desc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&query_buffer));
 
 	D3D12_ROOT_PARAMETER root_params[2] = {};
@@ -198,23 +221,6 @@ int main() {
 	ID3D12PipelineState* gs_pso;
 	device->CreateGraphicsPipelineState(&gs_pso_desc, IID_PPV_ARGS(&gs_pso));
 
-	D3DX12_MESH_SHADER_PIPELINE_STATE_DESC ms_pso_desc = {};
-	ms_pso_desc.pRootSignature = root_sig;
-	ms_pso_desc.MS = { g_ms_main, sizeof(g_ms_main) };
-	ms_pso_desc.PS = { g_ps_main, sizeof(g_ps_main) };
-	ms_pso_desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-	ms_pso_desc.SampleMask = UINT_MAX;
-	ms_pso_desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-	ms_pso_desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-	ms_pso_desc.DepthStencilState.DepthEnable = TRUE;
-	ms_pso_desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
-	ms_pso_desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
-	ms_pso_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-	ms_pso_desc.NumRenderTargets = 1;
-	ms_pso_desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-	ms_pso_desc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-	ms_pso_desc.SampleDesc.Count = 1;
-
 	// Mesh shader pipelines require use of the subobject stream builder api
 	struct ms_stream {
 		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t0 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE;
@@ -233,16 +239,17 @@ int main() {
 		D3D12_RT_FORMAT_ARRAY rt_formats;
 		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t7 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT;
 		DXGI_FORMAT ds_format;
-	} stream_desc = {
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, root_sig,
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS, ms_pso_desc.MS,
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, ms_pso_desc.PS,
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, ms_pso_desc.BlendState,
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, ms_pso_desc.RasterizerState,
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL, ms_pso_desc.DepthStencilState,
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, { { DXGI_FORMAT_R8G8B8A8_UNORM }, 1 },
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, DXGI_FORMAT_D32_FLOAT
-	};
+	} stream_desc = {};
+
+	stream_desc.root = root_sig;
+	stream_desc.ms = { g_ms_main, sizeof(g_ms_main) };
+	stream_desc.ps = { g_ps_main, sizeof(g_ps_main) };
+	stream_desc.blend = gs_pso_desc.BlendState;
+	stream_desc.rast = gs_pso_desc.RasterizerState;
+	stream_desc.depth = gs_pso_desc.DepthStencilState;
+	stream_desc.rt_formats.RTFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+	stream_desc.rt_formats.NumRenderTargets = 1;
+	stream_desc.ds_format = DXGI_FORMAT_D32_FLOAT;
 
 	D3D12_PIPELINE_STATE_STREAM_DESC stream_info = { sizeof(stream_desc), &stream_desc };
 	ID3D12PipelineState* ms_pso;
@@ -261,7 +268,15 @@ int main() {
 	}
 
 	D3D12_HEAP_PROPERTIES upload_props = { D3D12_HEAP_TYPE_UPLOAD };
-	D3D12_RESOURCE_DESC buffer_desc = { D3D12_RESOURCE_DIMENSION_BUFFER, 0, grass_data_size, 1, 1, 1, DXGI_FORMAT_UNKNOWN, 1, 0, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE };
+	
+	D3D12_RESOURCE_DESC buffer_desc = {};
+	buffer_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	buffer_desc.Width = grass_data_size;
+	buffer_desc.Height = 1;
+	buffer_desc.DepthOrArraySize = 1;
+	buffer_desc.MipLevels = 1;
+	buffer_desc.SampleDesc.Count = 1;
+	buffer_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 	
 	ID3D12Resource* grass_buffer;
 	device->CreateCommittedResource(&upload_props, D3D12_HEAP_FLAG_NONE, &buffer_desc, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&grass_buffer));
