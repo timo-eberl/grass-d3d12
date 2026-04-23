@@ -318,14 +318,46 @@ int main() {
 	buffer_desc.SampleDesc.Count = 1;
 	buffer_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 	
-	ID3D12Resource* grass_buffer;
-	check_hr(device->CreateCommittedResource(&upload_props, D3D12_HEAP_FLAG_NONE, &buffer_desc, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&grass_buffer)), "Failed to create Grass Buffer");
+	ID3D12Resource* upload_buffer;
+	check_hr(device->CreateCommittedResource(&upload_props, D3D12_HEAP_FLAG_NONE, &buffer_desc, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&upload_buffer)), "Failed to create Upload Buffer");
 	
 	void* mapped_data;
-	grass_buffer->Map(0, NULL, &mapped_data);
+	upload_buffer->Map(0, NULL, &mapped_data);
 	memcpy(mapped_data, grass_sys_mem, grass_data_size);
-	grass_buffer->Unmap(0, NULL);
+	upload_buffer->Unmap(0, NULL);
 	free(grass_sys_mem);
+
+	D3D12_HEAP_PROPERTIES default_props = { D3D12_HEAP_TYPE_DEFAULT };
+	ID3D12Resource* grass_buffer;
+	check_hr(device->CreateCommittedResource(&default_props, D3D12_HEAP_FLAG_NONE, &buffer_desc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&grass_buffer)), "Failed to create Grass Buffer");
+
+	ID3D12CommandAllocator* init_alloc;
+	device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&init_alloc));
+	ID3D12GraphicsCommandList* init_list;
+	device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, init_alloc, NULL, IID_PPV_ARGS(&init_list));
+	
+	init_list->CopyBufferRegion(grass_buffer, 0, upload_buffer, 0, grass_data_size);
+
+	D3D12_RESOURCE_BARRIER transition = {};
+	transition.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	transition.Transition.pResource = grass_buffer;
+	transition.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+	transition.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
+	transition.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	init_list->ResourceBarrier(1, &transition);
+
+	init_list->Close();
+	ID3D12CommandList* init_cmds[] = { init_list };
+	cmd_queue->ExecuteCommandLists(1, init_cmds);
+
+	ID3D12Fence* init_fence;
+	device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&init_fence));
+	HANDLE init_event = CreateEvent(NULL, FALSE, FALSE, NULL);
+	cmd_queue->Signal(init_fence, 1);
+	if (init_fence->GetCompletedValue() < 1) {
+		init_fence->SetEventOnCompletion(1, init_event);
+		WaitForSingleObject(init_event, INFINITE);
+	}
 
 	ID3D12CommandAllocator* cmd_alloc;
 	check_hr(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&cmd_alloc)), "Failed to create Command Allocator");
