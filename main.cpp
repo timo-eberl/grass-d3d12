@@ -138,8 +138,19 @@ int main() {
 		CW_USEDEFAULT, CW_USEDEFAULT, 1920, 1080, NULL, NULL, wc.hInstance, NULL);
 	ShowWindow(hwnd, SW_SHOW);
 
+	IDXGIFactory4* factory;
+	check_hr(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "Failed to create DXGI Factory");
+
+	IDXGIAdapter1* adapter = nullptr;
+	check_hr(factory->EnumAdapters1(0, &adapter), "Failed to enumerate DXGI Adapter");
+
+	DXGI_ADAPTER_DESC1 adapter_desc;
+	adapter->GetDesc1(&adapter_desc);
+	printf("Using GPU: %ls\n", adapter_desc.Description); // Note: %ls is used because it's a wide string
+
 	ID3D12Device2* device;
-	check_hr(D3D12CreateDevice(NULL, D3D_FEATURE_LEVEL_12_1, IID_PPV_ARGS(&device)), "Failed to create D3D12 Device");
+	check_hr(D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_12_1, IID_PPV_ARGS(&device)), "Failed to create D3D12 Device");
+	adapter->Release();
 
 	D3D12_FEATURE_DATA_D3D12_OPTIONS7 options7 = {};
 	check_hr(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &options7, sizeof(options7)), "Failed to check Feature Support");
@@ -152,9 +163,6 @@ int main() {
 	ID3D12CommandQueue* cmd_queue;
 	D3D12_COMMAND_QUEUE_DESC queue_desc = { D3D12_COMMAND_LIST_TYPE_DIRECT, 0, D3D12_COMMAND_QUEUE_FLAG_NONE, 0 };
 	check_hr(device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&cmd_queue)), "Failed to create Command Queue");
-
-	IDXGIFactory4* factory;
-	check_hr(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "Failed to create DXGI Factory");
 
 	IDXGISwapChain3* swapchain;
 	DXGI_SWAP_CHAIN_DESC1 sc_desc = {};
