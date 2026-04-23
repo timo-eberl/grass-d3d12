@@ -97,6 +97,30 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM w_param, LPARAM l_param
 	return DefWindowProc(hwnd, msg, w_param, l_param);
 }
 
+// D3D12 requires explicit pointer-sized alignment for every stream subobject.
+template <typename T, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type>
+struct alignas(void*) stream_subobject {
+	D3D12_PIPELINE_STATE_SUBOBJECT_TYPE type = Type;
+	T desc;
+	stream_subobject() {}
+	stream_subobject(T const& desc) : desc(desc) {}
+	stream_subobject& operator=(T const& desc) { this->desc = desc; return *this; }
+};
+
+struct ms_stream {
+	stream_subobject<ID3D12RootSignature*, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE> root;
+	stream_subobject<D3D12_SHADER_BYTECODE, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS> ms;
+	stream_subobject<D3D12_SHADER_BYTECODE, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS> ps;
+	stream_subobject<D3D12_BLEND_DESC, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND> blend;
+	stream_subobject<D3D12_RASTERIZER_DESC, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER> rast;
+	stream_subobject<D3D12_DEPTH_STENCIL_DESC, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL> depth;
+	stream_subobject<D3D12_RT_FORMAT_ARRAY, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS> rt_formats;
+	stream_subobject<DXGI_FORMAT, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT> ds_format;
+	stream_subobject<D3D12_PRIMITIVE_TOPOLOGY_TYPE, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY> topology;
+	stream_subobject<UINT, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK> sample_mask;
+	stream_subobject<DXGI_SAMPLE_DESC, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC> sample_desc;
+};
+
 int main() {
 	// 1. Enable the D3D12 Debug Layer (catches errors and prints them to OutputDebugString)
 	ID3D12Debug* debugController;
@@ -238,46 +262,26 @@ int main() {
 	ID3D12PipelineState* gs_pso;
 	check_hr(device->CreateGraphicsPipelineState(&gs_pso_desc, IID_PPV_ARGS(&gs_pso)), "Failed to create Geometry Shader PSO");
 
-	// Mesh shader pipelines require use of the subobject stream builder api
-	struct ms_stream {
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t0 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE;
-		ID3D12RootSignature* root;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t1 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS;
-		D3D12_SHADER_BYTECODE ms;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t2 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS;
-		D3D12_SHADER_BYTECODE ps;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t3 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND;
-		D3D12_BLEND_DESC blend;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t4 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER;
-		D3D12_RASTERIZER_DESC rast;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t5 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL;
-		D3D12_DEPTH_STENCIL_DESC depth;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t6 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS;
-		D3D12_RT_FORMAT_ARRAY rt_formats;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t7 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT;
-		DXGI_FORMAT ds_format;
-		
-		// THESE WERE MISSING AND WILL CAUSE PSO CREATION TO FAIL:
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t8 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY;
-		D3D12_PRIMITIVE_TOPOLOGY_TYPE topology;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t9 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK;
-		UINT sample_mask;
-		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t10 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC;
-		DXGI_SAMPLE_DESC sample_desc;
-	} stream_desc = {};
-
+	ms_stream stream_desc;
 	stream_desc.root = root_sig;
 	stream_desc.ms = { g_ms_main, sizeof(g_ms_main) };
 	stream_desc.ps = { g_ps_main, sizeof(g_ps_main) };
 	stream_desc.blend = gs_pso_desc.BlendState;
 	stream_desc.rast = gs_pso_desc.RasterizerState;
 	stream_desc.depth = gs_pso_desc.DepthStencilState;
-	stream_desc.rt_formats.RTFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-	stream_desc.rt_formats.NumRenderTargets = 1;
+	
+	D3D12_RT_FORMAT_ARRAY rt_fmt = {};
+	rt_fmt.NumRenderTargets = 1;
+	rt_fmt.RTFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+	stream_desc.rt_formats = rt_fmt;
+	
 	stream_desc.ds_format = DXGI_FORMAT_D32_FLOAT;
 	stream_desc.topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	stream_desc.sample_mask = UINT_MAX;
-	stream_desc.sample_desc.Count = 1;
+	
+	DXGI_SAMPLE_DESC sd = {};
+	sd.Count = 1;
+	stream_desc.sample_desc = sd;
 
 	D3D12_PIPELINE_STATE_STREAM_DESC stream_info = { sizeof(stream_desc), &stream_desc };
 	ID3D12PipelineState* ms_pso;
