@@ -135,7 +135,7 @@ int main() {
 	RegisterClassA(&wc);
 
 	HWND hwnd = CreateWindowExA(0, wc.lpszClassName, "DX12 Grass Benchmark", WS_OVERLAPPEDWINDOW, 
-		CW_USEDEFAULT, CW_USEDEFAULT, 1920, 1080, NULL, NULL, wc.hInstance, NULL);
+		CW_USEDEFAULT, CW_USEDEFAULT, 192, 108, NULL, NULL, wc.hInstance, NULL);
 	ShowWindow(hwnd, SW_SHOW);
 
 	ID3D12Device2* device;
@@ -158,7 +158,7 @@ int main() {
 
 	IDXGISwapChain3* swapchain;
 	DXGI_SWAP_CHAIN_DESC1 sc_desc = {};
-	sc_desc.Width = 1920; sc_desc.Height = 1080;
+	sc_desc.Width = 192; sc_desc.Height = 108;
 	sc_desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	sc_desc.SampleDesc.Count = 1;
 	sc_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -189,8 +189,8 @@ int main() {
 	
 	D3D12_RESOURCE_DESC res_desc = {};
 	res_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-	res_desc.Width = 1920;
-	res_desc.Height = 1080;
+	res_desc.Width = 192;
+	res_desc.Height = 108;
 	res_desc.DepthOrArraySize = 1;
 	res_desc.MipLevels = 1;
 	res_desc.Format = DXGI_FORMAT_D32_FLOAT;
@@ -362,8 +362,8 @@ int main() {
 			cmd_list->ClearRenderTargetView(rtv_handles[frame_idx], clear_color, 0, NULL);
 			cmd_list->ClearDepthStencilView(dsv_handle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, NULL);
 
-			D3D12_VIEWPORT vp = { 0.0f, 0.0f, 1920.0f, 1080.0f, 0.0f, 1.0f };
-			D3D12_RECT scissor = { 0, 0, 1920, 1080 };
+			D3D12_VIEWPORT vp = { 0.0f, 0.0f, 192.0f, 108.0f, 0.0f, 1.0f };
+			D3D12_RECT scissor = { 0, 0, 192, 108 };
 			cmd_list->RSSetViewports(1, &vp);
 			cmd_list->RSSetScissorRects(1, &scissor);
 
@@ -373,7 +373,7 @@ int main() {
 			
 			mat4 view, proj, vp_mat;
 			mat4_look_at(view, eye, center, up);
-			mat4_perspective(proj, 45.0f * (3.14159f / 180.0f), 1920.0f / 1080.0f, 0.1f, 200.0f);
+			mat4_perspective(proj, 45.0f * (3.14159f / 180.0f), 192.0f / 108.0f, 0.1f, 200.0f);
 			mat4_mul(vp_mat, proj, view);
 
 			struct {
