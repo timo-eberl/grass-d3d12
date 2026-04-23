@@ -3,6 +3,7 @@
 #include <dxgi1_6.h>
 #include <stdio.h>
 #include <math.h>
+#include <stdlib.h>
 
 #include "vs_main.h"
 #include "gs_main.h"
@@ -12,7 +13,16 @@
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 
-#define NUM_BLADES 1000000
+#define NUM_BLADES 250000
+
+// Helper to catch and print DirectX errors so it never fails silently again
+void check_hr(HRESULT hr, const char* msg) {
+	if (FAILED(hr)) {
+		printf("\nFATAL ERROR: %s\nHRESULT: 0x%08X\n", msg, (unsigned int)hr);
+		system("pause");
+		exit(-1);
+	}
+}
 
 struct blade {
 	float root[3];
@@ -88,6 +98,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM w_param, LPARAM l_param
 }
 
 int main() {
+	// 1. Enable the D3D12 Debug Layer (catches errors and prints them to OutputDebugString)
+	ID3D12Debug* debugController;
+	if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController)))) {
+		debugController->EnableDebugLayer();
+	}
+
 	WNDCLASSA wc = { 0 };
 	wc.lpfnWndProc = window_proc;
 	wc.hInstance = GetModuleHandle(NULL);
@@ -99,21 +115,22 @@ int main() {
 	ShowWindow(hwnd, SW_SHOW);
 
 	ID3D12Device2* device;
-	D3D12CreateDevice(NULL, D3D_FEATURE_LEVEL_12_1, IID_PPV_ARGS(&device));
+	check_hr(D3D12CreateDevice(NULL, D3D_FEATURE_LEVEL_12_1, IID_PPV_ARGS(&device)), "Failed to create D3D12 Device");
 
 	D3D12_FEATURE_DATA_D3D12_OPTIONS7 options7 = {};
-	device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &options7, sizeof(options7));
+	check_hr(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &options7, sizeof(options7)), "Failed to check Feature Support");
 	if (options7.MeshShaderTier == D3D12_MESH_SHADER_TIER_NOT_SUPPORTED) {
 		printf("Hardware does not support Mesh Shaders.\n");
+		system("pause");
 		return -1;
 	}
 
 	ID3D12CommandQueue* cmd_queue;
 	D3D12_COMMAND_QUEUE_DESC queue_desc = { D3D12_COMMAND_LIST_TYPE_DIRECT, 0, D3D12_COMMAND_QUEUE_FLAG_NONE, 0 };
-	device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&cmd_queue));
+	check_hr(device->CreateCommandQueue(&queue_desc, IID_PPV_ARGS(&cmd_queue)), "Failed to create Command Queue");
 
 	IDXGIFactory4* factory;
-	CreateDXGIFactory1(IID_PPV_ARGS(&factory));
+	check_hr(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "Failed to create DXGI Factory");
 
 	IDXGISwapChain3* swapchain;
 	DXGI_SWAP_CHAIN_DESC1 sc_desc = {};
@@ -123,17 +140,17 @@ int main() {
 	sc_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 	sc_desc.BufferCount = 2;
 	sc_desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-	factory->CreateSwapChainForHwnd(cmd_queue, hwnd, &sc_desc, NULL, NULL, (IDXGISwapChain1**)&swapchain);
+	check_hr(factory->CreateSwapChainForHwnd(cmd_queue, hwnd, &sc_desc, NULL, NULL, (IDXGISwapChain1**)&swapchain), "Failed to create Swap Chain");
 
 	ID3D12DescriptorHeap* rtv_heap;
 	D3D12_DESCRIPTOR_HEAP_DESC rtv_desc = { D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
-	device->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(&rtv_heap));
+	check_hr(device->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(&rtv_heap)), "Failed to create RTV Heap");
 	UINT rtv_stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 
 	ID3D12Resource* render_targets[2];
 	D3D12_CPU_DESCRIPTOR_HANDLE rtv_handles[2];
 	for (int i = 0; i < 2; ++i) {
-		swapchain->GetBuffer(i, IID_PPV_ARGS(&render_targets[i]));
+		check_hr(swapchain->GetBuffer(i, IID_PPV_ARGS(&render_targets[i])), "Failed to get Swapchain Buffer");
 		rtv_handles[i] = rtv_heap->GetCPUDescriptorHandleForHeapStart();
 		rtv_handles[i].ptr += i * rtv_stride;
 		device->CreateRenderTargetView(render_targets[i], NULL, rtv_handles[i]);
@@ -141,7 +158,7 @@ int main() {
 
 	ID3D12DescriptorHeap* dsv_heap;
 	D3D12_DESCRIPTOR_HEAP_DESC dsv_desc = { D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0 };
-	device->CreateDescriptorHeap(&dsv_desc, IID_PPV_ARGS(&dsv_heap));
+	check_hr(device->CreateDescriptorHeap(&dsv_desc, IID_PPV_ARGS(&dsv_heap)), "Failed to create DSV Heap");
 
 	ID3D12Resource* depth_buffer;
 	D3D12_HEAP_PROPERTIES heap_props = { D3D12_HEAP_TYPE_DEFAULT };
@@ -160,7 +177,7 @@ int main() {
 	clear_val.Format = DXGI_FORMAT_D32_FLOAT;
 	clear_val.DepthStencil.Depth = 1.0f;
 
-	device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &res_desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear_val, IID_PPV_ARGS(&depth_buffer));
+	check_hr(device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &res_desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear_val, IID_PPV_ARGS(&depth_buffer)), "Failed to create Depth Buffer");
 	
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv_handle = dsv_heap->GetCPUDescriptorHandleForHeapStart();
 	device->CreateDepthStencilView(depth_buffer, NULL, dsv_handle);
@@ -169,7 +186,7 @@ int main() {
 	D3D12_QUERY_HEAP_DESC qh_desc = {};
 	qh_desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
 	qh_desc.Count = 4;
-	device->CreateQueryHeap(&qh_desc, IID_PPV_ARGS(&query_heap));
+	check_hr(device->CreateQueryHeap(&qh_desc, IID_PPV_ARGS(&query_heap)), "Failed to create Query Heap");
 
 	ID3D12Resource* query_buffer;
 	D3D12_HEAP_PROPERTIES readback_props = { D3D12_HEAP_TYPE_READBACK };
@@ -183,7 +200,7 @@ int main() {
 	qb_desc.SampleDesc.Count = 1;
 	qb_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
-	device->CreateCommittedResource(&readback_props, D3D12_HEAP_FLAG_NONE, &qb_desc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&query_buffer));
+	check_hr(device->CreateCommittedResource(&readback_props, D3D12_HEAP_FLAG_NONE, &qb_desc, D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&query_buffer)), "Failed to create Query Buffer");
 
 	D3D12_ROOT_PARAMETER root_params[2] = {};
 	root_params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -193,12 +210,12 @@ int main() {
 	root_params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
 	root_params[1].Descriptor.ShaderRegister = 0;
 
-	D3D12_ROOT_SIGNATURE_DESC rs_desc = { 2, root_params, 0, NULL, D3D12_ROOT_SIGNATURE_FLAG_NONE };
+	ID3D12RootSignature* root_sig; // <-- Added missing declaration
+	D3D12_ROOT_SIGNATURE_DESC rs_desc_root = { 2, root_params, 0, NULL, D3D12_ROOT_SIGNATURE_FLAG_NONE };
 	ID3DBlob* rs_blob;
-	D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, NULL);
-	
-	ID3D12RootSignature* root_sig;
-	device->CreateRootSignature(0, rs_blob->GetBufferPointer(), rs_blob->GetBufferSize(), IID_PPV_ARGS(&root_sig));
+	ID3DBlob* error_blob;
+	check_hr(D3D12SerializeRootSignature(&rs_desc_root, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, &error_blob), "Failed to serialize Root Signature");
+	check_hr(device->CreateRootSignature(0, rs_blob->GetBufferPointer(), rs_blob->GetBufferSize(), IID_PPV_ARGS(&root_sig)), "Failed to create Root Signature");
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC gs_pso_desc = {};
 	gs_pso_desc.pRootSignature = root_sig;
@@ -219,7 +236,7 @@ int main() {
 	gs_pso_desc.SampleDesc.Count = 1;
 
 	ID3D12PipelineState* gs_pso;
-	device->CreateGraphicsPipelineState(&gs_pso_desc, IID_PPV_ARGS(&gs_pso));
+	check_hr(device->CreateGraphicsPipelineState(&gs_pso_desc, IID_PPV_ARGS(&gs_pso)), "Failed to create Geometry Shader PSO");
 
 	// Mesh shader pipelines require use of the subobject stream builder api
 	struct ms_stream {
@@ -239,6 +256,14 @@ int main() {
 		D3D12_RT_FORMAT_ARRAY rt_formats;
 		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t7 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT;
 		DXGI_FORMAT ds_format;
+		
+		// THESE WERE MISSING AND WILL CAUSE PSO CREATION TO FAIL:
+		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t8 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY;
+		D3D12_PRIMITIVE_TOPOLOGY_TYPE topology;
+		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t9 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK;
+		UINT sample_mask;
+		D3D12_PIPELINE_STATE_SUBOBJECT_TYPE t10 = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC;
+		DXGI_SAMPLE_DESC sample_desc;
 	} stream_desc = {};
 
 	stream_desc.root = root_sig;
@@ -250,10 +275,13 @@ int main() {
 	stream_desc.rt_formats.RTFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
 	stream_desc.rt_formats.NumRenderTargets = 1;
 	stream_desc.ds_format = DXGI_FORMAT_D32_FLOAT;
+	stream_desc.topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	stream_desc.sample_mask = UINT_MAX;
+	stream_desc.sample_desc.Count = 1;
 
 	D3D12_PIPELINE_STATE_STREAM_DESC stream_info = { sizeof(stream_desc), &stream_desc };
 	ID3D12PipelineState* ms_pso;
-	device->CreatePipelineState(&stream_info, IID_PPV_ARGS(&ms_pso));
+	check_hr(device->CreatePipelineState(&stream_info, IID_PPV_ARGS(&ms_pso)), "Failed to create Mesh Shader PSO");
 
 	size_t grass_data_size = NUM_BLADES * sizeof(blade);
 	blade* grass_sys_mem = (blade*)malloc(grass_data_size);
@@ -279,7 +307,7 @@ int main() {
 	buffer_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 	
 	ID3D12Resource* grass_buffer;
-	device->CreateCommittedResource(&upload_props, D3D12_HEAP_FLAG_NONE, &buffer_desc, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&grass_buffer));
+	check_hr(device->CreateCommittedResource(&upload_props, D3D12_HEAP_FLAG_NONE, &buffer_desc, D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&grass_buffer)), "Failed to create Grass Buffer");
 	
 	void* mapped_data;
 	grass_buffer->Map(0, NULL, &mapped_data);
@@ -288,14 +316,14 @@ int main() {
 	free(grass_sys_mem);
 
 	ID3D12CommandAllocator* cmd_alloc;
-	device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&cmd_alloc));
+	check_hr(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&cmd_alloc)), "Failed to create Command Allocator");
 	
 	ID3D12GraphicsCommandList6* cmd_list;
-	device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, cmd_alloc, NULL, IID_PPV_ARGS(&cmd_list));
+	check_hr(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, cmd_alloc, NULL, IID_PPV_ARGS(&cmd_list)), "Failed to create Command List");
 	cmd_list->Close();
 
 	ID3D12Fence* fence;
-	device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence));
+	check_hr(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "Failed to create Fence");
 	UINT64 fence_val = 1;
 	HANDLE fence_event = CreateEvent(NULL, FALSE, FALSE, NULL);
 
@@ -316,7 +344,8 @@ int main() {
 			cmd_list->Reset(cmd_alloc, NULL);
 
 			UINT frame_idx = swapchain->GetCurrentBackBufferIndex();
-			D3D12_RESOURCE_BARRIER barrier = { D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_BARRIER_FLAG_NONE };
+			D3D12_RESOURCE_BARRIER barrier = {};
+			barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 			barrier.Transition.pResource = render_targets[frame_idx];
 			barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
 			barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -381,7 +410,7 @@ int main() {
 			ID3D12CommandList* lists[] = { cmd_list };
 			cmd_queue->ExecuteCommandLists(1, lists);
 			
-			swapchain->Present(0, 0);
+			check_hr(swapchain->Present(0, 0), "Swapchain Present Failed (Device Removed?)");
 
 			const UINT64 cur_fence = fence_val;
 			cmd_queue->Signal(fence, cur_fence);
